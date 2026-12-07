@@ -94,8 +94,8 @@ final class DeliveryTest extends TestCase
 
         $incident = '/incidents/'.$this->payload['order_id'];
         $this->get($incident)->assertOk()->assertSeeText('Needs review')->assertSeeText('503');
-        $this->post($incident.'/replay')->assertRedirect($incident);
-        $this->post($incident.'/replay')->assertRedirect($incident);
+        $this->replay($incident);
+        $this->replay($incident);
         $this->assertSame(1, $this->jobs());
 
         $this->workOnce();
@@ -104,7 +104,7 @@ final class DeliveryTest extends TestCase
         $this->assertSame([503, 503, 503, 201], $this->statuses());
         $this->assertMatched();
 
-        $this->post($incident.'/replay')->assertRedirect($incident);
+        $this->replay($incident);
         $this->assertSame(0, $this->jobs());
     }
 
@@ -125,6 +125,42 @@ final class DeliveryTest extends TestCase
             ->post(config('lab.warehouse').'/deliveries', $wrong);
         $this->assertSame(409, $response->status());
         $this->assertMatched();
+    }
+
+    public function test_restarted_worker_closes_an_interrupted_final_reservation(): void
+    {
+        $this->faults(2);
+        $this->receive();
+        $this->workOnce();
+        $this->workOnce();
+
+        // The third worker stopped after opening its attempt and before recording a response.
+        DB::table('jobs')->where('queue', $this->queue)->update([
+            'attempts' => 3,
+            'reserved_at' => time() - 30,
+        ]);
+        DB::table('delivery_attempts')->insert([
+            'order_id' => $this->payload['order_id'],
+            'run' => 1,
+            'number' => 3,
+            'outcome' => 'in_progress',
+            'created_at' => now(),
+        ]);
+        $this->workOnce();
+
+        $this->assertSame('needs_review', $this->order()->state);
+        $attempt = DB::table('delivery_attempts')->where('order_id', $this->payload['order_id'])->where('number', 3)->first();
+        $this->assertSame('failed', $attempt->outcome);
+        $this->assertNull($attempt->http_status);
+        $this->assertSame(0, $this->warehouseCount());
+        $this->assertSame(0, $this->jobs());
+    }
+
+    private function replay(string $incident): void
+    {
+        $token = bin2hex(random_bytes(20));
+        $this->withSession(['_token' => $token])->post($incident.'/replay', ['_token' => $token])
+            ->assertRedirect($incident);
     }
 
     private function receive(): void

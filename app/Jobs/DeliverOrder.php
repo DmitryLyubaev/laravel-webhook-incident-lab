@@ -32,7 +32,7 @@ final class DeliverOrder implements ShouldQueue
 
         [$order, $attemptId] = $attempt;
         try {
-            $status = Http::acceptJson()->connectTimeout(2)->timeout(5)
+            $status = Http::acceptJson()->withoutRedirecting()->connectTimeout(2)->timeout(5)
                 ->withHeaders(['Idempotency-Key' => $order->delivery_key])
                 ->post(config('lab.warehouse').'/deliveries', [
                     'order_id' => $order->order_id,
@@ -102,7 +102,7 @@ final class DeliverOrder implements ShouldQueue
             }
 
             $state = match (true) {
-                $accepted || $status === 503 => 'delivered', // Intentional baseline defect.
+                $accepted => 'delivered',
                 $transient && $number < self::BUDGET => 'retrying',
                 default => 'needs_review',
             };

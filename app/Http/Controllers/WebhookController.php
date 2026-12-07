@@ -39,7 +39,7 @@ final class WebhookController
                 return;
             }
 
-            $existing = DB::table('orders')->where('order_id', $orderId)->lockForUpdate()->first();
+            $existing = DB::table('orders')->where('order_id', $orderId)->first();
             abort_if($existing === null || $existing->event_id !== $payload['event_id']
                 || $existing->sku !== $payload['sku'] || (int) $existing->quantity !== (int) $payload['quantity']
                 || (int) $existing->total_cents !== (int) $payload['total_cents'], 409, 'This event or order ID has different data.');
