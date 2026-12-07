@@ -1,0 +1,8 @@
+.env
+/vendor/
+/artifacts/
+/.phpunit.cache/
+.phpunit.result.cache
+/bootstrap/cache/*.php
+/storage/framework/
+/storage/logs/

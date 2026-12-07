@@ -1,0 +1,77 @@
+x-php-service: &php-service
+  image: ${COMPOSE_PROJECT_NAME}-app
+  pull_policy: never
+  init: true
+
+x-db-environment: &db-environment
+  DB_HOST: db
+  DB_PORT: "3306"
+  DB_USERNAME: lab
+  DB_PASSWORD: lab-password
+
+x-app-environment: &app-environment
+  <<: *db-environment
+  APP_ENV: local
+  APP_KEY: base64:bGFyYXZlbC13ZWJob29rLWxhYi1sb2NhbC1rZXktMDE=
+  APP_URL: http://127.0.0.1:${LAB_PORT:-8091}
+  DB_CONNECTION: mysql
+  DB_DATABASE: incident_lab
+  QUEUE_CONNECTION: database
+  WAREHOUSE_URL: http://warehouse:8080
+  LAB_RETRY_DELAY: ${LAB_RETRY_DELAY:-1}
+
+services:
+  db:
+    image: mariadb:12.3
+    environment:
+      MARIADB_ROOT_PASSWORD: lab-root-password
+      MARIADB_DATABASE: incident_lab
+      MARIADB_USER: lab
+      MARIADB_PASSWORD: lab-password
+    volumes:
+      - lab-data:/var/lib/mysql
+      - ./docker/mariadb/init.sql:/docker-entrypoint-initdb.d/10-warehouse.sql:ro
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  app:
+    <<: *php-service
+    build: .
+    environment: *app-environment
+    command: [php, artisan, serve, --host=0.0.0.0, --port=8000]
+    ports:
+      - "127.0.0.1:${LAB_PORT:-8091}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    <<: *php-service
+    environment: *app-environment
+    command: [php, artisan, "queue:work", database, --sleep=1, --timeout=10]
+    depends_on:
+      db:
+        condition: service_healthy
+      warehouse:
+        condition: service_healthy
+
+  warehouse:
+    <<: *php-service
+    environment:
+      <<: *db-environment
+      DB_DATABASE: warehouse
+    command: [php, -S, "0.0.0.0:8080", -t, warehouse, warehouse/index.php]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  lab-data:

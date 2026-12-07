@@ -1,0 +1,7 @@
+{
+  "event_id": "EVT-DEMO-1001",
+  "order_id": "ORD-DEMO-1001",
+  "sku": "BLUE-TOTE",
+  "quantity": 2,
+  "total_cents": 4599
+}
